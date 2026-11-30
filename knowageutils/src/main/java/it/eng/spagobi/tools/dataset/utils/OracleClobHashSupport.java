@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.log4j.Logger;
@@ -41,6 +42,12 @@ import it.eng.spagobi.tools.dataset.common.metadata.IFieldMetaData;
 import it.eng.spagobi.tools.dataset.common.metadata.IMetaData;
 import it.eng.spagobi.tools.datasource.bo.IDataSource;
 import it.eng.spagobi.utilities.Helper;
+import it.eng.spagobi.utilities.database.DataBaseException;
+import it.eng.spagobi.utilities.database.DataBaseFactory;
+import it.eng.spagobi.utilities.database.IDataBase;
+import it.eng.spagobi.utilities.database.OracleDataBase;
+import it.eng.spagobi.utilities.database.SQLServerDataBase;
+import it.eng.spagobi.utilities.database.SynapseDataBase;
 import it.eng.spagobi.utilities.exceptions.SpagoBIRuntimeException;
 
 public final class OracleClobHashSupport {
@@ -52,6 +59,47 @@ public final class OracleClobHashSupport {
 	public static final String HASH_SOURCE_FIELD_PROPERTY = "oracleClobHashSourceField";
 
 	private OracleClobHashSupport() {
+	}
+
+	enum IdentifierQuoting {
+		NONE(""), DOUBLE_QUOTE("\""), BACKTICK("`"), ORACLE("\"", "#", ""),
+		SQL_SERVER("\"", "", "|\\[[^\\]\\x5c\\p{Cc}]+\\]");
+
+		private final String delimiter;
+		private final Pattern columnPattern;
+		private final Pattern tablePattern;
+
+		IdentifierQuoting(String delimiter) {
+			this(delimiter, "", "");
+		}
+
+		IdentifierQuoting(String delimiter, String extraBareCharacters, String extraQuotedTablePattern) {
+			this.delimiter = delimiter;
+			String bare = "[\\p{L}_][\\p{L}\\p{M}\\p{N}_$" + extraBareCharacters + "]*";
+			String quoted = delimiter + "[^" + delimiter + "\\x5c\\p{Cc}]+" + delimiter;
+			columnPattern = Pattern.compile(delimiter.isEmpty() ? bare : quoted);
+			// Keep unquoted components unquoted so the database still applies its normal case folding.
+			String component = delimiter.isEmpty() ? bare : "(?:" + bare + "|" + quoted + extraQuotedTablePattern + ")";
+			tablePattern = Pattern.compile(component + "(?:[ \\t]*\\.[ \\t]*" + component + "){0,3}");
+		}
+
+		String table(String name) {
+			return requireIdentifier(name, tablePattern, "table");
+		}
+
+		String column(String name) {
+			if (name != null && !delimiter.isEmpty() && !(name.startsWith(delimiter) && name.endsWith(delimiter))) {
+				name = delimiter + name + delimiter;
+			}
+			return requireIdentifier(name, columnPattern, "column");
+		}
+
+		private static String requireIdentifier(String name, Pattern pattern, String kind) {
+			if (name == null || !pattern.matcher(name).matches()) {
+				throw new IllegalArgumentException("Invalid materialized " + kind + " identifier");
+			}
+			return name;
+		}
 	}
 
 	public static boolean shouldMaterializeHashColumns(IDataSet dataSet) {
@@ -145,6 +193,38 @@ public final class OracleClobHashSupport {
 		return StringUtils.isNotEmpty(alias) ? alias : fieldMetaData.getName();
 	}
 
+	public static String getTableIdentifier(String tableName, IDataSource dataSource) {
+		return getIdentifierQuoting(dataSource).table(tableName);
+	}
+
+	public static String getColumnIdentifier(String columnName, IDataSource dataSource) {
+		return getIdentifierQuoting(dataSource).column(columnName);
+	}
+
+	private static IdentifierQuoting getIdentifierQuoting(IDataSource dataSource) {
+		try {
+			IDataBase database = DataBaseFactory.getDataBase(dataSource);
+			if (database instanceof OracleDataBase) {
+				return IdentifierQuoting.ORACLE;
+			}
+			if (database instanceof SQLServerDataBase || database instanceof SynapseDataBase) {
+				return IdentifierQuoting.SQL_SERVER;
+			}
+			switch (database == null ? "" : database.getAliasDelimiter()) {
+			case "\"":
+				return IdentifierQuoting.DOUBLE_QUOTE;
+			case "`":
+				return IdentifierQuoting.BACKTICK;
+			case "":
+				return IdentifierQuoting.NONE;
+			default:
+				throw new IllegalArgumentException("Unsupported materialized identifier delimiter");
+			}
+		} catch (DataBaseException e) {
+			throw new SpagoBIRuntimeException(e);
+		}
+	}
+
 	public static String hashValue(Object value) {
 		String stringValue = readValueAsString(value);
 		return stringValue == null ? null : Helper.sha256(stringValue);
@@ -180,7 +260,8 @@ public final class OracleClobHashSupport {
 			return false;
 		}
 
-		Set<String> tableColumns = getTableColumns(dataSource, userProfile, tableName);
+		String tableIdentifier = getTableIdentifier(tableName, dataSource);
+		Set<String> tableColumns = getTableColumns(dataSource, userProfile, tableIdentifier);
 		for (IFieldMetaData clobField : clobFields) {
 			if (!tableColumns.contains(getHashColumnName(clobField).toUpperCase(Locale.ROOT))) {
 				return false;
@@ -193,17 +274,18 @@ public final class OracleClobHashSupport {
 		return hasAllHashColumns(dataSource, null, tableName, metadata);
 	}
 
-	private static Set<String> getTableColumns(IDataSource dataSource, UserProfile userProfile, String tableName) {
+	private static Set<String> getTableColumns(IDataSource dataSource, UserProfile userProfile, String tableIdentifier) {
 		Set<String> columns = new HashSet<>();
 		try (Connection connection = getConnection(dataSource, userProfile);
-				PreparedStatement statement = connection.prepareStatement("SELECT * FROM " + tableName + " WHERE 1 = 0");
+				PreparedStatement statement = connection
+						.prepareStatement("SELECT * FROM " + tableIdentifier + " WHERE 1 = 0");
 				ResultSet resultSet = statement.executeQuery()) {
 			ResultSetMetaData resultSetMetaData = resultSet.getMetaData();
 			for (int i = 1; i <= resultSetMetaData.getColumnCount(); i++) {
 				columns.add(resultSetMetaData.getColumnName(i).toUpperCase(Locale.ROOT));
 			}
 		} catch (Exception e) {
-			LOGGER.debug("Unable to inspect materialized table " + tableName, e);
+			LOGGER.debug("Unable to inspect materialized table " + tableIdentifier, e);
 			return Collections.emptySet();
 		}
 		return columns;
