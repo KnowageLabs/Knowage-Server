@@ -26,11 +26,11 @@ public class ExcelExportJobTest {
 	public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
 	@Test
-	public void sanitizesCustomNamesForDownloadsAndWorksheets() {
+	public void sanitizesCustomDownloadFileNames() {
 		assertEquals("Sales_2026__North_",
 				AbstractExportJob.normalizeFileName(" Sales/2026:[North]. "));
 		assertEquals("Sales__2026", AbstractExportJob.normalizeFileName("Sales\r\n2026"));
-		assertEquals("_Sales_", AbstractExportJob.normalizeFileName("'Sales'"));
+		assertEquals("'Sales'", AbstractExportJob.normalizeFileName("'Sales'"));
 		assertEquals("_CON", AbstractExportJob.normalizeFileName("CON"));
 		assertNull(AbstractExportJob.normalizeFileName("  "));
 		assertNull(AbstractExportJob.normalizeFileName("..."));
@@ -42,7 +42,26 @@ public class ExcelExportJobTest {
 		assertEquals("Sales", AbstractExportJob.normalizeFileName("Sales" + dots + " "));
 		assertEquals("Sales" + dots + "2026", AbstractExportJob.normalizeFileName("Sales" + dots + "2026"));
 		assertNull(AbstractExportJob.normalizeFileName(dots));
-		assertEquals("_Sales_", AbstractExportJob.normalizeFileName("'Sales'. . "));
+		assertEquals("'Sales'", AbstractExportJob.normalizeFileName("'Sales'. . "));
+	}
+
+	@Test
+	public void preservesLeadingTrailingAndInteriorApostrophesInDownloadNames() {
+		for (String name : new String[] { "'North','South'", "Sales North','South'", "O'Brien", "Sales'" }) {
+			assertEquals(name, AbstractExportJob.normalizeFileName(name));
+		}
+	}
+
+	@Test
+	public void keepsMultivalueApostrophesInDownloadAndTitleButSanitizesTheWorksheetName() throws Exception {
+		String name = "'North','South'";
+		TestExportJob job = exportJob(name, "");
+
+		try (XSSFWorkbook workbook = writeWorkbook(job)) {
+			assertEquals(name + ".xlsx", job.getExportFileName() + "." + job.extension());
+			assertEquals(" North','South ", workbook.getSheetName(0));
+			assertEquals(name, workbook.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+		}
 	}
 
 	@Test
