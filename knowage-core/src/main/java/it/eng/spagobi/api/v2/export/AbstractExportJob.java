@@ -219,7 +219,7 @@ abstract class AbstractExportJob implements Job {
 		while (end > 0 && (normalized.charAt(end - 1) == '.' || normalized.charAt(end - 1) == ' ')) {
 			end--;
 		}
-		normalized = normalized.substring(0, end).replaceAll("^'|'$", "_");
+		normalized = normalized.substring(0, end);
 		if (normalized.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?")) {
 			normalized = "_" + normalized;
 		}
