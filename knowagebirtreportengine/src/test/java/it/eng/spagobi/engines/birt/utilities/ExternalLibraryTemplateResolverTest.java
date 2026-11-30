@@ -27,6 +27,7 @@ import static org.junit.Assert.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -39,6 +40,19 @@ public class ExternalLibraryTemplateResolverTest {
 	private static final String BASE = "https://reports.example/custom-api/";
 	private static final String ENDPOINT = "https://reports.example/custom-api/2.0/resources/external-libraries";
 	private static final String PLACEHOLDER = "${KNOWAGE_EXTERNAL_LIBRARY:logo.png}";
+
+	@Test
+	public void removesLongTrailingSlashRunsButPreservesInteriorSlashes() throws Exception {
+		byte[] template = bytes("<report><property>" + PLACEHOLDER + "</property></report>");
+		String slashes = String.join("", Collections.nCopies(100000, "/"));
+		for (String base : new String[] { "https://reports.example/custom//api" + slashes,
+				"https://reports.example/custom//api" }) {
+			byte[] resolved = ExternalLibraryTemplateResolver.resolve(template, base, "Authorization", () -> "token");
+			assertEquals("https://reports.example/custom//api/2.0/resources/external-libraries"
+					+ "?libraryName=logo.png&Authorization=token",
+					parse(resolved).getElementsByTagName("property").item(0).getTextContent());
+		}
+	}
 
 	@Test
 	public void leavesReportsWithoutPlaceholdersUntouched() throws Exception {

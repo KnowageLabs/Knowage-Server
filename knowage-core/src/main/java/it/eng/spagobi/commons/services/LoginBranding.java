@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.apache.log4j.Logger;
 import org.json.JSONException;
@@ -14,6 +15,7 @@ final class LoginBranding {
 	static final String CONFIG_LABEL = "KNOWAGE.LOGIN.BRANDING";
 	private static final String[] FIELDS = { "backgroundUrl", "logoUrl", "faviconUrl" };
 	private static final Logger LOGGER = Logger.getLogger(LoginBranding.class);
+	private static final Pattern INVALID_URL_CHARACTERS = Pattern.compile("[\\p{Cntrl}\\s\\\\<>\"']");
 
 	private LoginBranding() {
 	}
@@ -53,7 +55,7 @@ final class LoginBranding {
 	}
 
 	private static boolean isImageUrl(String value) {
-		if (value.matches(".*[\\p{Cntrl}\\s\\\\<>\"'].*")) {
+		if (INVALID_URL_CHARACTERS.matcher(value).find()) {
 			return false;
 		}
 		try {

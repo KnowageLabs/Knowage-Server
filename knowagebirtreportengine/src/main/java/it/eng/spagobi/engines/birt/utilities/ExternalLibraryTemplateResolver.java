@@ -184,7 +184,12 @@ public final class ExternalLibraryTemplateResolver {
 					|| base.getRawUserInfo() != null || base.getRawQuery() != null || base.getRawFragment() != null) {
 				throw new IllegalArgumentException();
 			}
-			return base.toASCIIString().replaceAll("/+$", "") + RESOURCE_PATH;
+			String asciiBase = base.toASCIIString();
+			int end = asciiBase.length();
+			while (end > 0 && asciiBase.charAt(end - 1) == '/') {
+				end--;
+			}
+			return asciiBase.substring(0, end) + RESOURCE_PATH;
 		} catch (Exception e) {
 			throw new IOException(internal
 					? "Configure BIRT EXTERNAL_LIBRARIES_INTERNAL_API_BASE_URL with an absolute HTTPS API base URL or HTTP loopback URL"

@@ -37,6 +37,15 @@ public class ExcelExportJobTest {
 	}
 
 	@Test
+	public void normalizesLongRunsOfDotsWithoutRemovingInteriorDots() {
+		String dots = String.join("", Collections.nCopies(100000, "."));
+		assertEquals("Sales", AbstractExportJob.normalizeFileName("Sales" + dots + " "));
+		assertEquals("Sales" + dots + "2026", AbstractExportJob.normalizeFileName("Sales" + dots + "2026"));
+		assertNull(AbstractExportJob.normalizeFileName(dots));
+		assertEquals("_Sales_", AbstractExportJob.normalizeFileName("'Sales'. . "));
+	}
+
+	@Test
 	public void usesTheResolvedNameForTheDownloadWorksheetAndA1WithOrWithoutBranding() throws Exception {
 		String name = "Sales 2026 EMEA detailed dataset export";
 		for (String image : new String[] { "", "branding" }) {
