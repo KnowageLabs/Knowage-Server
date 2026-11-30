@@ -29,9 +29,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -54,7 +51,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.zip.GZIPOutputStream;
 
-import org.apache.commons.lang3.SystemUtils;
 import org.apache.log4j.Logger;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -80,6 +76,7 @@ import it.eng.spagobi.tools.dataset.utils.OracleClobHashSupport;
 import it.eng.spagobi.tools.dataset.metasql.query.DatabaseDialect;
 import it.eng.spagobi.tools.datasource.bo.IDataSource;
 import it.eng.spagobi.utilities.KnowageStringUtils;
+import it.eng.spagobi.utilities.SecureTempFiles;
 import it.eng.spagobi.utilities.database.CacheDataBase;
 import it.eng.spagobi.utilities.database.DataBaseException;
 import it.eng.spagobi.utilities.database.DataBaseFactory;
@@ -192,8 +189,12 @@ public class PersistedTableManager implements IPersistedManager {
 			callDoris(datasource, tableName, gzPath);
 
 		} finally {
-			Files.deleteIfExists(tempCsv);
-			Files.deleteIfExists(gzPath);
+			if (tempCsv != null) {
+				Files.deleteIfExists(tempCsv);
+			}
+			if (gzPath != null) {
+				Files.deleteIfExists(gzPath);
+			}
 		}
 	}
 
@@ -333,21 +334,8 @@ public class PersistedTableManager implements IPersistedManager {
 		}
 	}
 
-	/**
-	 * Creates a temp file with owner-only permissions (rw-------  on Unix,
-	 * owner-only read/write on Windows) to avoid publicly writable temp files.
-	 */
 	private Path createSecureTempFile(String prefix, String suffix) throws IOException {
-		if (SystemUtils.IS_OS_UNIX) {
-			FileAttribute<Set<PosixFilePermission>> attr =
-					PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
-			return Files.createTempFile(prefix, suffix, attr);
-		} else {
-			File f = Files.createTempFile(prefix, suffix).toFile();
-			f.setReadable(true, true);
-			f.setWritable(true, true);
-			return f.toPath();
-		}
+		return SecureTempFiles.createTempFile(prefix, suffix);
 	}
 
 	public void persist(IDataSet dataSet, IDataSource datasource, String tableName) throws Exception {
@@ -733,8 +721,12 @@ public class PersistedTableManager implements IPersistedManager {
 				callDoris(datasource, tableName, gzPath);
 
 			} finally {
-				Files.deleteIfExists(tempCsv);
-				Files.deleteIfExists(gzPath);
+				if (tempCsv != null) {
+					Files.deleteIfExists(tempCsv);
+				}
+				if (gzPath != null) {
+					Files.deleteIfExists(gzPath);
+				}
 			}
 		} else {
 
