@@ -9,6 +9,7 @@ import it.eng.spagobi.tools.dataset.common.iterator.DataIterator;
 import it.eng.spagobi.tools.dataset.common.iterator.ResultSetIterator;
 import it.eng.spagobi.tools.dataset.common.metadata.IFieldMetaData;
 import it.eng.spagobi.tools.dataset.common.metadata.IMetaData;
+import it.eng.spagobi.utilities.SecureTempFiles;
 import org.apache.log4j.Logger;
 import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.*;
@@ -23,13 +24,9 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.ResultSetMetaData;
 import java.sql.Timestamp;
 import java.util.*;
-import org.apache.commons.lang3.SystemUtils;
 
 public class ExcelExportJob extends AbstractExportJob {
 	private static final Logger LOGGER = Logger.getLogger(ExcelExportJob.class);
@@ -49,15 +46,7 @@ public class ExcelExportJob extends AbstractExportJob {
             IDataSet dataSet = getDataSet();
             IMetaData dataSetMetadata = dataSet.getMetadata();
 
-            if (SystemUtils.IS_OS_UNIX) {
-                FileAttribute<Set<PosixFilePermission>> attr = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
-                spillFile = Files.createTempFile("excel-export-", ".tsv", attr);
-            } else {
-                File f = Files.createTempFile("excel-export-", ".tsv").toFile();
-                f.setReadable(true, true);
-                f.setWritable(true, true);
-                spillFile = f.toPath();
-            }
+            spillFile = SecureTempFiles.createTempFile("excel-export-", ".tsv");
 
             // Phase 1: DB read -> TSV spill (holds pool connection only here)
             List<IFieldMetaData> filteredMetadata;
