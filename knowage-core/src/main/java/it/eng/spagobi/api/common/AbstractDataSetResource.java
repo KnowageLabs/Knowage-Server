@@ -417,9 +417,11 @@ public abstract class AbstractDataSetResource extends AbstractSpagoBIResource {
 			return valuesByHash;
 		}
 
-		String hashColumnName = AbstractJDBCDataset.encapsulateColumnName(
+		String tableIdentifier = OracleClobHashSupport.getTableIdentifier(tableReference.tableName,
+				tableReference.dataSource);
+		String hashColumnName = OracleClobHashSupport.getColumnIdentifier(
 				OracleClobHashSupport.getHashColumnName(sourceField), tableReference.dataSource);
-		String sourceColumnName = AbstractJDBCDataset.encapsulateColumnName(
+		String sourceColumnName = OracleClobHashSupport.getColumnIdentifier(
 				OracleClobHashSupport.getMaterializedColumnName(sourceField), tableReference.dataSource);
 		List<String> hashes = new ArrayList<>(hashValues);
 
@@ -428,7 +430,7 @@ public abstract class AbstractDataSetResource extends AbstractSpagoBIResource {
 				List<String> currentBatch = hashes.subList(i, Math.min(i + 900, hashes.size()));
 				String placeholders = String.join(",", Collections.nCopies(currentBatch.size(), "?"));
 				String query = "SELECT " + hashColumnName + ", " + sourceColumnName + " FROM "
-						+ tableReference.tableName + " WHERE " + hashColumnName + " IN (" + placeholders + ")";
+						+ tableIdentifier + " WHERE " + hashColumnName + " IN (" + placeholders + ")";
 				try (PreparedStatement statement = connection.prepareStatement(query)) {
 					for (int j = 0; j < currentBatch.size(); j++) {
 						statement.setString(j + 1, currentBatch.get(j));
