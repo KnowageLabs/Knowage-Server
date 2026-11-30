@@ -214,7 +214,12 @@ abstract class AbstractExportJob implements Job {
 		if (StringUtils.isBlank(fileName)) {
 			return null;
 		}
-		String normalized = fileName.trim().replaceAll("[\\\\/:*?\"<>|\\[\\]\\p{Cntrl}]", "_").replaceAll("[. ]+$", "").replaceAll("^'|'$", "_");
+		String normalized = fileName.trim().replaceAll("[\\\\/:*?\"<>|\\[\\]\\p{Cntrl}]", "_");
+		int end = normalized.length();
+		while (end > 0 && (normalized.charAt(end - 1) == '.' || normalized.charAt(end - 1) == ' ')) {
+			end--;
+		}
+		normalized = normalized.substring(0, end).replaceAll("^'|'$", "_");
 		if (normalized.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?")) {
 			normalized = "_" + normalized;
 		}
