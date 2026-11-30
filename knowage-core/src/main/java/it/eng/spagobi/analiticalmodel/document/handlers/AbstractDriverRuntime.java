@@ -80,6 +80,7 @@ public abstract class AbstractDriverRuntime<T extends AbstractDriver> {
 	List<? extends AbstractParuse> dataDependencies;
 	List<? extends AbstractParview> visualDependencies;
 	List lovDependencies;
+	List<String> defaultValueDependencies = new ArrayList<>();
 	List<String> maxValueDependencies = new ArrayList<>();
 
 	// attribute used by the serializer
@@ -235,7 +236,35 @@ public abstract class AbstractDriverRuntime<T extends AbstractDriver> {
 		initDataDependencies(driver);
 		initVisualDependencies(driver);
 		initLovDependencies(driver, objParameters);
+		initDefaultValueDependencies(driver, objParameters);
 		initMaxValueDependencies(driver, objParameters);
+	}
+
+	protected void initDefaultValueDependencies(AbstractDriver driver, List<? extends AbstractDriver> objParameters) {
+		try {
+			AbstractBIResourceRuntime runtime;
+			if (driver instanceof BIObjectParameter) {
+				runtime = new DocumentRuntime(UserProfileManager.getProfile(), locale);
+			} else if (driver instanceof BIMetaModelParameter) {
+				runtime = new BusinessModelRuntime(UserProfileManager.getProfile(), locale);
+			} else {
+				return;
+			}
+			ILovDetail lovDetail = runtime.getLovDetailForDefault(driver);
+			Set<String> parameterNames = lovDetail == null ? null : lovDetail.getParameterNames();
+			if (parameterNames == null || parameterNames.isEmpty()) {
+				return;
+			}
+			for (AbstractDriver objParameter : objParameters) {
+				Parameter parameter = objParameter.getParameter();
+				if (objParameter != driver && parameter != null && parameterNames.contains(parameter.getLabel())) {
+					defaultValueDependencies.add(objParameter.getParameterUrlName());
+				}
+			}
+		} catch (Exception e) {
+			throw new SpagoBIServiceException(SERVICE_NAME,
+					"Impossible to load default value dependencies for parameter [" + id + "]", e);
+		}
 	}
 
 	private void initMaxValueDependencies(AbstractDriver driver, List<? extends AbstractDriver> objParameters) {
@@ -982,6 +1011,10 @@ public abstract class AbstractDriverRuntime<T extends AbstractDriver> {
 
 	public List<String> getMaxValueDependencies() {
 		return maxValueDependencies;
+	}
+
+	public List<String> getDefaultValueDependencies() {
+		return defaultValueDependencies;
 	}
 
 	public void setLovDependencies(List lovDependencies) {
