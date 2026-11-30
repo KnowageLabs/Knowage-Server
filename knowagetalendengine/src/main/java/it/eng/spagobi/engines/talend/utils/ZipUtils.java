@@ -37,25 +37,29 @@ public class ZipUtils {
      * @throws IOException Signals that an I/O exception has occurred.
      */
     public static void copyInputStream(InputStream in, OutputStream out, int totalSizeEntry, long totalSizeArchive, ZipEntry ze) throws IOException {
+        try (InputStream input = in; OutputStream output = out) {
+            copyEntry(input, output, totalSizeEntry, totalSizeArchive, ze);
+        }
+    }
+
+    private static long copyEntry(InputStream input, OutputStream output, long entryBytes, long totalSizeArchive,
+            ZipEntry ze) throws IOException {
         byte[] buffer = new byte[1024];
         int len;
-
-        while ((len = in.read(buffer)) >= 0) {
-            totalSizeEntry += len;
-            totalSizeArchive += len;
-
-            double compressionRatio = (double) totalSizeEntry / ze.getCompressedSize();
-            if (compressionRatio > thresholdRatio || totalSizeArchive > thresholdSize) {
-                // ratio between compressed and uncompressed data is highly suspicious, looks like a Zip Bomb Attack
-                in.close();
-                out.close();
+        while ((len = input.read(buffer)) != -1) {
+            if (len == 0) {
+                continue;
+            }
+            entryBytes += len;
+            double compressionRatio = (double) entryBytes / ze.getCompressedSize();
+            if (ze.getCompressedSize() <= 0 || compressionRatio > thresholdRatio
+                    || len > thresholdSize - totalSizeArchive) {
                 throw new SpagoBIRuntimeException("Error while unzipping file. Invalid archive file");
             }
-            out.write(buffer, 0, len);
+            totalSizeArchive += len;
+            output.write(buffer, 0, len);
         }
-
-        in.close();
-        out.close();
+        return totalSizeArchive;
     }
 
     /**
@@ -94,13 +98,15 @@ public class ZipUtils {
                     }
 
                     LOGGER.warn("Extracting file: {}", entry.getName());
-                    copyInputStream(archive.getInputStream(entry),
-                            new BufferedOutputStream(new FileOutputStream(destFile)), totalSizeEntry, totalSizeArchive, entry);
+                    try (InputStream input = archive.getInputStream(entry);
+                            OutputStream output = new BufferedOutputStream(new FileOutputStream(destFile))) {
+                        totalSizeArchive = copyEntry(input, output, totalSizeEntry, totalSizeArchive, entry);
+                    }
                 }
             }
 
         } catch (IOException ioe) {
-            LOGGER.error("Non-fatal error unzipping {} to directory {}", zipFile, destDir, ioe);
+            throw new SpagoBIRuntimeException("Error while unzipping archive", ioe);
         }
     }
 
@@ -145,14 +151,16 @@ public class ZipUtils {
                     }
 
                     LOGGER.warn("Extracting file: {}", entry.getName());
-                    copyInputStream(archive.getInputStream(entry),
-                            new BufferedOutputStream(new FileOutputStream(destFile)), totalSizeEntry, totalSizeArchive, entry);
+                    try (InputStream input = archive.getInputStream(entry);
+                            OutputStream output = new BufferedOutputStream(new FileOutputStream(destFile))) {
+                        totalSizeArchive = copyEntry(input, output, totalSizeEntry, totalSizeArchive, entry);
+                    }
 
                 }
             }
 
         } catch (IOException ioe) {
-            LOGGER.error("Non-fatal error unzipping {} to directory {}", zipFile, destDir, ioe);
+            throw new SpagoBIRuntimeException("Error while unzipping archive", ioe);
         }
     }
 
