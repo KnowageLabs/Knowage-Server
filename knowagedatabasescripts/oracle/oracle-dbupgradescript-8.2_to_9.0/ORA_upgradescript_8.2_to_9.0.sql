@@ -4,7 +4,7 @@ DROP TABLE SBI_EVENTS_ROLES ;
 ALTER TABLE SBI_CACHE_ITEM
 ADD PARAMETERS CLOB DEFAULT NULL;
 
-# delete the obsolete document type
+-- delete the obsolete document type
 
 DELETE FROM SBI_OBJECT_TEMPLATES WHERE biobj_id IN (SELECT biobj_id FROM SBI_OBJECTS WHERE BIOBJ_TYPE_CD IN ('MAP','DATA_MINING','SMART_FILTER','CONSOLE','CHART','ACCESSIBLE_HTML') OR engine_id in (SELECT engine_id FROM SBI_ENGINES WHERE name IN ('Process Engine','What-If Engine')));
 
@@ -24,11 +24,11 @@ DELETE FROM SBI_SNAPSHOTS  WHERE biobj_id IN (SELECT biobj_id FROM SBI_OBJECTS W
 DELETE FROM SBI_OBJECTS WHERE biobj_id IN (SELECT biobj_id FROM SBI_OBJECTS WHERE BIOBJ_TYPE_CD IN ('MAP','DATA_MINING','SMART_FILTER','CONSOLE','CHART','ACCESSIBLE_HTML') OR engine_id in (SELECT engine_id FROM SBI_ENGINES WHERE name IN ('Process Engine','What-If Engine')));
 
 
-# clean the menu with link to nonexisting document
+-- clean the menu with link to nonexisting document
 delete FROM SBI_MENU sm WHERE biobj_id NOT IN (SELECT biobj_id FROM SBI_OBJECTS );
 delete FROM SBI_MENU_ROLE WHERE menu_id IN (SELECT menu_id FROM SBI_MENU sm WHERE biobj_id NOT IN (SELECT biobj_id FROM SBI_OBJECTS ));
 
-# delete the document without template
+-- delete the document without template
 
 DELETE FROM SBI_OBJ_PARUSE WHERE obj_par_id IN (SELECT obj_par_id FROM SBI_OBJ_PAR WHERE biobj_id NOT IN (SELECT sot.BIOBJ_ID  FROM SBI_OBJECT_TEMPLATES sot WHERE active=1));
 
