@@ -53,6 +53,7 @@ import it.eng.knowage.meta.model.physical.PhysicalModel;
 import it.eng.knowage.meta.model.physical.PhysicalTable;
 import it.eng.knowage.meta.model.serializer.EmfXmiSerializer;
 import it.eng.knowage.meta.model.serializer.ModelPropertyFactory;
+import it.eng.knowage.meta.model.util.JXPathContextBuilder;
 import it.eng.qbe.utility.CustomFunctionsSingleton;
 import it.eng.qbe.utility.CustomizedFunctionsReader;
 import it.eng.qbe.utility.DbTypeThreadLocal;
@@ -109,6 +110,10 @@ import java.util.regex.Pattern;
 public class MetaService extends AbstractSpagoBIResource {
     private static Logger logger = Logger.getLogger(MetaService.class);
     private static final String DEFAULT_MODEL_NAME = "modelName";
+    private static final Pattern PATCH_PROPERTY_NAME = Pattern.compile("[\\p{L}_][\\p{L}\\p{M}\\p{N}_.-]*");
+    private static final Pattern PATCH_PATH = Pattern.compile("(?:/(?:"
+            + PATCH_PROPERTY_NAME.pattern() + "|[0-9]+))++");
+    private static final Pattern PATCH_INDEX = Pattern.compile("/([0-9]+)(?=/|$)");
     public static final String EMF_MODEL = "EMF_MODEL";
     public static final String EMF_MODEL_CROSS_REFERENCE = "EMF_MODEL_CROSS_REFERENCE";
     public static final String KNOWAGE_MODEL_URI = "it.eng.knowage";
@@ -1737,17 +1742,16 @@ public class MetaService extends AbstractSpagoBIResource {
         }
     }
 
-    private void applyPatch(JsonNode patch, Model model) throws SpagoBIException {
+    void applyPatch(JsonNode patch, Model model) throws SpagoBIException {
         logger.debug("applyPatch:" + patch != null ? patch.toString() : "null");
         Iterator<JsonNode> elements = patch.elements();
-        JXPathContext context = JXPathContext.newContext(model);
-        context.setFactory(new ModelPropertyFactory());
+        JXPathContext context = JXPathContextBuilder.newInstance(model).withFactory(new ModelPropertyFactory()).build();
         while (elements.hasNext()) {
             JsonNode jsonNode = elements.next();
             String operation = jsonNode.get("op").textValue();
-            String path = jsonNode.get("path").textValue();
+            String path = jsonNode.path("path").textValue();
 
-            if (toSkip(path, operation)) {
+            if (path != null && toSkip(path, operation)) {
                 logger.debug("skipping " + path);
                 continue;
             }
@@ -1768,7 +1772,7 @@ public class MetaService extends AbstractSpagoBIResource {
                     replace(value, path, context);
                     break;
                 case "MOVE":
-                    String from = cleanPath(jsonNode.get("from").textValue());
+                    String from = cleanPath(jsonNode.path("from").textValue());
                     logger.debug("moving from [" + from + "] to [" + path + "]");
                     Object obj = context.getPointer(from).getNode();
                     remove(from, context);
@@ -1846,6 +1850,9 @@ public class MetaService extends AbstractSpagoBIResource {
             Iterator<Entry<String, JsonNode>> elementIterator = obj.fields();
             while (elementIterator.hasNext()) {
                 Entry<String, JsonNode> ele = elementIterator.next();
+                if (!PATCH_PROPERTY_NAME.matcher(ele.getKey()).matches()) {
+                    throw new SpagoBIException("Invalid model patch property name");
+                }
                 addJson(ele.getValue(), topath + "/" + ele.getKey(), context);
             }
         } else {
@@ -1880,7 +1887,10 @@ public class MetaService extends AbstractSpagoBIResource {
      * @param path
      * @return path cleaned
      */
-    private String cleanPath(String path) {
+    private String cleanPath(String path) throws SpagoBIException {
+        if (path == null || !PATCH_PATH.matcher(path).matches()) {
+            throw new SpagoBIException("Invalid model patch path");
+        }
         path = path.replaceAll("^/physicalModels", "/businessModels/0/tables").replaceAll("^/businessModels",
                 "/businessModels/0/businessTables");
 
@@ -1902,11 +1912,14 @@ public class MetaService extends AbstractSpagoBIResource {
             Matcher matcher = pattern.matcher(path);
             path = matcher.replaceAll("value");
         }
-        Pattern p = Pattern.compile("(/)(\\d+)");
-        Matcher m = p.matcher(path);
+        Matcher m = PATCH_INDEX.matcher(path);
         StringBuffer s = new StringBuffer();
-        while (m.find()) {
-            m.appendReplacement(s, "[" + (1 + Integer.parseInt(m.group(2))) + "]");
+        try {
+            while (m.find()) {
+                m.appendReplacement(s, "[" + Math.addExact(Integer.parseInt(m.group(1)), 1) + "]");
+            }
+        } catch (NumberFormatException | ArithmeticException e) {
+            throw new SpagoBIException("Invalid model patch index", e);
         }
         m.appendTail(s);
         return s.toString();
