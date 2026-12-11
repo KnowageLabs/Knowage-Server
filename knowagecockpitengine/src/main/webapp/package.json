@@ -6,7 +6,8 @@
   "scripts": {
     "test": "karma start",
     "build": "grunt knowagecockpit-concat",
-    "test:bundles": "node --test ../../test/nodejs/bundles.test.cjs"
+    "test:bundles": "node --test ../../test/nodejs/bundles.test.cjs",
+    "test:preview": "node --test ../../test/nodejs/dataset-preview.test.cjs"
   },
   "repository": {
     "type": "git",
