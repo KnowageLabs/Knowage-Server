@@ -1,0 +1,27 @@
+<md-dialog style="height:80%;width:80%" aria-label="{{translate.load('sbi.generic.preview')}}">
+	<md-toolbar>
+		<div class="md-toolbar-tools">
+			<h2>{{translate.load('sbi.generic.preview')}}: {{datasetLabel}}</h2>
+			<span flex></span>
+			<md-button ng-click="exportDataset('csv')">CSV</md-button>
+			<md-button ng-click="exportDataset('xls')">XLSX</md-button>
+		</div>
+	</md-toolbar>
+	<md-progress-linear ng-if="loading" md-mode="indeterminate"></md-progress-linear>
+	<div ng-if="error" class="kn-warning" role="alert" layout-padding>{{error}}</div>
+	<div ng-if="message" class="kn-info" role="status" layout-padding>{{message}}</div>
+	<md-dialog-content flex layout="column">
+		<div class="dataset-preview-grid ag-theme-balham" flex style="min-height:0"></div>
+	</md-dialog-content>
+	<md-dialog-actions layout="row">
+		<md-button ng-click="loadPage(start - limit)" ng-disabled="loading || start === 0">
+			{{translate.load('sbi.cockpit.widgets.table.pagination.previous')}}
+		</md-button>
+		<span>{{total ? start + 1 : 0}} - {{end}} / {{total}}</span>
+		<md-button ng-click="loadPage(start + limit)" ng-disabled="loading || end >= total">
+			{{translate.load('sbi.cockpit.widgets.table.pagination.next')}}
+		</md-button>
+		<span flex></span>
+		<md-button class="md-raised md-primary" ng-click="closePreview()">{{translate.load('sbi.generic.close')}}</md-button>
+	</md-dialog-actions>
+</md-dialog>

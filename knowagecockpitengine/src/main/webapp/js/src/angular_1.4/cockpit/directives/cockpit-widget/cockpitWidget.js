@@ -256,17 +256,16 @@ function cockpitWidgetControllerFunction(
 		$sce,
 		$mdDialog,
 		cockpitModule_exportWidgetService,
-		$httpParamSerializer,
 		cockpitModule_defaultTheme,
 		cockpitModule_templateServices,
 		cockpitModule_utilstServices,
-		knModule_chartOptions)
+		knModule_chartOptions,
+		cockpitModule_datasetPreview)
 
 {
 
 cockpitModule_templateServices.getDatasetUsetByWidgetWithParams();
 
-	var SERVICE = "/restful-services/2.0/datasets/preview";
 	var PREVIEWBACKGROUND = "/restful-services/2.0/export/dataset/";
 	var MAXMENUWIDTH = 425;
 
@@ -920,8 +919,6 @@ cockpitModule_templateServices.getDatasetUsetByWidgetWithParams();
 				if(!previewSettings.previewType || previewSettings.previewType == 'allRow' ||
 				(previewSettings.previewType == 'singleColumn' && previewSettings.column == originalColumnName) ||
 				(previewSettings.previewType == 'icon' && (!columnName || columnName == ""))){
-					$scope.iframeSrcUrl = sbiModule_config.externalBasePath + SERVICE;
-
 					var previewDataset = cockpitModule_datasetServices.getDatasetById(previewSettings.dataset);
 
 					var config = {
@@ -932,25 +929,7 @@ cockpitModule_templateServices.getDatasetUsetByWidgetWithParams();
 						config.parameters = $scope.checkPreviewParameters(previewSettings,previewDataset, columnName, modalColumn, row,columnValue);
 
 					if(!previewSettings.background){
-						// showing exporters
-						config.options = {
-								exports: ['CSV', 'XLSX']
-						};
-
-						$scope.iframeSrcUrl += '?' + $httpParamSerializer(config);
-
-							$mdDialog.show({
-								parent: angular.element(document.body),
-								templateUrl: sbiModule_config.dynamicResourcesEnginePath+ cockpitToolbarPath + '/widget/htmlWidget/templates/htmlWidgetPreviewDialogTemplate.html',
-								controller: function(scope) {
-									scope.previewUrl = $scope.iframeSrcUrl;
-
-									scope.closePreview = function() {
-										$mdDialog.hide();
-									}
-								},
-								clickOutsideToClose: true
-							}).then(function(response){}, function(response){});
+						cockpitModule_datasetPreview.open(previewDataset, config.parameters).then(function(){}, function(){});
 					}else{
 						var id = previewDataset.id;
 						var data = {};
