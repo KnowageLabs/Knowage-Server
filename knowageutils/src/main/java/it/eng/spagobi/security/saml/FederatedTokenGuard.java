@@ -12,6 +12,7 @@ public final class FederatedTokenGuard {
 	public static final String SESSION_CLAIM = "kn_saml_sid";
 	public static final String TENANT_CLAIM = "kn_saml_tenant";
 	public static final String PROFILE_CLAIM = "kn_saml_profile";
+	public static final String POLICY_CLAIM = "kn_saml_policy";
 
 	private FederatedTokenGuard() {
 	}
@@ -38,16 +39,40 @@ public final class FederatedTokenGuard {
 		if (!isFederated(token)) {
 			return false;
 		}
-		com.auth0.jwt.interfaces.Claim claim = JWT.decode(token).getClaim(PROFILE_CLAIM);
-		// Tokens issued before profiling selection are PM profiles.
-		if (claim.isNull()) {
-			return false;
+		return policy(JWT.decode(token)) == FederatedProfilingPolicy.LOCAL;
+	}
+
+	public static boolean allowsSuperadmin(String token) {
+		return isFederated(token) && policy(JWT.decode(token)) != FederatedProfilingPolicy.PM_MAPPED;
+	}
+
+	public static boolean requiresPmFunctionFilter(String token) {
+		return isFederated(token) && policy(JWT.decode(token)) == FederatedProfilingPolicy.PM_MAPPED;
+	}
+
+	private static FederatedProfilingPolicy policy(DecodedJWT token) {
+		String mode = token.getClaim(PROFILE_CLAIM).asString();
+		String value = token.getClaim(POLICY_CLAIM).asString();
+		if ((!token.getClaim(PROFILE_CLAIM).isNull() && mode == null) || (!token.getClaim(POLICY_CLAIM).isNull() && value == null)) {
+			throw new JWTVerificationException("Invalid federated profiling policy");
 		}
-		String mode = claim.asString();
-		if (!"pm".equals(mode) && !"local".equals(mode)) {
-			throw new JWTVerificationException("Invalid federated profiling mode");
+		if (mode == null || "pm".equals(mode)) {
+			if (value == null || FederatedProfilingPolicy.PM_MAPPED.claim().equals(value)) {
+				return FederatedProfilingPolicy.PM_MAPPED;
+			}
+		} else if ("local".equals(mode)) {
+			if (value == null || FederatedProfilingPolicy.LOCAL.claim().equals(value)) {
+				return FederatedProfilingPolicy.LOCAL;
+			}
+		} else if (mode.matches("[a-z][a-z0-9_]{0,63}")) {
+			if (FederatedProfilingPolicy.EXTERNAL_ROLES.claim().equals(value)) {
+				return FederatedProfilingPolicy.EXTERNAL_ROLES;
+			}
+			if (FederatedProfilingPolicy.PM_MAPPED.claim().equals(value)) {
+				return FederatedProfilingPolicy.PM_MAPPED;
+			}
 		}
-		return "local".equals(mode);
+		throw new JWTVerificationException("Invalid federated profiling policy");
 	}
 
 	public static void checkDecoded(DecodedJWT token) {
@@ -58,7 +83,7 @@ public final class FederatedTokenGuard {
 			}
 			return;
 		}
-		isLocalProfile(token.getToken());
+		policy(token);
 		try {
 			FederatedSessionVerifier.verify(token.getToken(), sid, token.getIssuer(), token.getExpiresAt());
 		} catch (IllegalStateException e) {

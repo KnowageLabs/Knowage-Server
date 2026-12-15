@@ -30,8 +30,10 @@ import it.eng.spagobi.commons.bo.UserProfile;
 import it.eng.spagobi.commons.utilities.UserUtilities;
 import it.eng.spagobi.security.saml.FederatedSessionStore;
 import it.eng.spagobi.security.saml.FederatedTokenGuard;
+import it.eng.spagobi.security.saml.FederatedProfilingPolicy;
 import it.eng.spagobi.security.saml.LocalUserProfileLoader;
-import it.eng.spagobi.security.saml.PmApiProfilingService;
+import it.eng.spagobi.security.saml.ProjectProfilingService;
+import it.eng.spagobi.security.saml.ProjectProfilingServiceFactory;
 import it.eng.spagobi.security.saml.SamlConfiguration;
 import it.eng.spagobi.security.saml.SamlIdentity;
 import it.eng.spagobi.security.saml.SamlProtocolService;
@@ -70,11 +72,11 @@ public class SamlResource {
 			JsonNode pending = state.get("login:" + relay, "LOGIN");
 			SamlIdentity identity = new SamlProtocolService(config, state).authenticate(response, relay);
 			String profilingMode = config.profilingMode();
-			SpagoBIUserProfile profile = "local".equals(profilingMode)
-					? LocalUserProfileLoader.load(identity.identifier(config))
-					: new PmApiProfilingService(config).resolve(identity);
+			ProjectProfilingService service = "local".equals(profilingMode) ? null : ProjectProfilingServiceFactory.create(config);
+			SpagoBIUserProfile profile = service == null ? LocalUserProfileLoader.load(identity.identifier(config)) : service.resolve(identity);
+			FederatedProfilingPolicy policy = service == null ? FederatedProfilingPolicy.LOCAL : service.policy();
 			long expiresAt = identity.expiresAt;
-			if ("pm".equals(profilingMode)) {
+			if (!"local".equals(profilingMode)) {
 				// PM grants are refreshed on every login and never carried beyond the Rome calendar day.
 				long midnight = LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1).atStartOfDay(ZoneId.of("Europe/Rome")).toInstant().toEpochMilli();
 				expiresAt = Math.min(expiresAt, midnight);
@@ -85,6 +87,7 @@ public class SamlResource {
 			attributes.put(FederatedTokenGuard.SESSION_CLAIM, sid);
 			attributes.put(FederatedTokenGuard.TENANT_CLAIM, profile.getOrganization());
 			attributes.put(FederatedTokenGuard.PROFILE_CLAIM, profilingMode);
+			attributes.put(FederatedTokenGuard.POLICY_CLAIM, policy.claim());
 			String token = JWTSsoService.getFullJWTToken(profile.getUserId(), profile.getUserName(), profile.getRoles(),
 					attributes, Boolean.TRUE.equals(profile.getIsSuperadmin()), new Date(expiresAt));
 			ObjectNode context = JSON.createObjectNode().put("issuer", identity.issuer).put("sessionIndex", identity.sessionIndex)
