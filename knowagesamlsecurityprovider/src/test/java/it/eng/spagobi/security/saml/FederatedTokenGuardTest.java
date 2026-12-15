@@ -97,6 +97,72 @@ public class FederatedTokenGuardTest {
 		FederatedTokenGuard.checkDecoded(legacy);
 	}
 
+	@Test
+	public void legacyPmAndLocalPoliciesKeepTheirOriginalPermissions() {
+		FederatedTokenGuard.checkDecoded(token);
+		assertFalse(FederatedTokenGuard.allowsSuperadmin(token.getToken()));
+		assertTrue(FederatedTokenGuard.requiresPmFunctionFilter(token.getToken()));
+		DecodedJWT local = registeredProfile("local", null);
+		FederatedTokenGuard.checkDecoded(local);
+		assertTrue(FederatedTokenGuard.isLocalProfile(local.getToken()));
+		assertTrue(FederatedTokenGuard.allowsSuperadmin(local.getToken()));
+		assertFalse(FederatedTokenGuard.requiresPmFunctionFilter(local.getToken()));
+	}
+
+	@Test
+	public void registeredExternalRolePolicyIsNotALocalAccountAndRemainsRevocable() {
+		DecodedJWT external = registeredProfile("external_test", "external_roles");
+		FederatedTokenGuard.checkDecoded(external);
+		assertFalse(FederatedTokenGuard.isLocalProfile(external.getToken()));
+		assertTrue(FederatedTokenGuard.allowsSuperadmin(external.getToken()));
+		assertFalse(FederatedTokenGuard.requiresPmFunctionFilter(external.getToken()));
+		state.revoke(sid);
+		assertThrows(JWTVerificationException.class, () -> FederatedTokenGuard.checkDecoded(external));
+	}
+
+	@Test
+	public void profilingModesCannotChangeTheirPolicyOrBorrowAnotherSessionsDigest() {
+		for (String[] values : new String[][] {
+				{ "pm", "external_roles" }, { "local", "external_roles" }, { "external_test", "local" },
+				{ "external_test", null }, { "external_test", "unknown" }, { "", "external_roles" } }) {
+			DecodedJWT invalid = registeredProfile(values[0], values[1]);
+			assertThrows(JWTVerificationException.class, () -> FederatedTokenGuard.checkDecoded(invalid));
+		}
+		DecodedJWT pm = registeredProfile("pm", null);
+		String altered = JWT.create().withIssuer("knowage").withExpiresAt(pm.getExpiresAt())
+				.withClaim(FederatedTokenGuard.SESSION_CLAIM, sid)
+				.withClaim(FederatedTokenGuard.PROFILE_CLAIM, "external_test")
+				.withClaim(FederatedTokenGuard.POLICY_CLAIM, "external_roles").sign(algorithm);
+		assertThrows(JWTVerificationException.class, () -> FederatedTokenGuard.checkDecoded(JWT.require(algorithm).build().verify(altered)));
+	}
+
+	private DecodedJWT registeredProfile(String mode, String policy) {
+		state.revoke(sid);
+		sid = FederatedSessionStore.randomId();
+		long now = System.currentTimeMillis();
+		com.auth0.jwt.JWTCreator.Builder builder = JWT.create().withIssuer("knowage").withExpiresAt(new Date(now + 60000))
+				.withClaim(FederatedTokenGuard.SESSION_CLAIM, sid).withClaim(FederatedTokenGuard.PROFILE_CLAIM, mode);
+		if (policy != null) {
+			builder.withClaim(FederatedTokenGuard.POLICY_CLAIM, policy);
+		}
+		String encoded = builder.sign(algorithm);
+		state.register(sid, "synthetic-subject", new ObjectMapper().createObjectNode().put("authnInstant", now)
+				.put("tokenHash", FederatedSessionStore.digest(encoded)), now + 60000);
+		return JWT.require(algorithm).build().verify(encoded);
+	}
+
+	@Test
+	public void nonStringPolicyClaimsAreNotAcceptedAsProfileMetadata() {
+		String mode = JWT.create().withClaim(FederatedTokenGuard.SESSION_CLAIM, sid)
+				.withClaim(FederatedTokenGuard.PROFILE_CLAIM, true)
+				.withClaim(FederatedTokenGuard.POLICY_CLAIM, "external_roles").sign(algorithm);
+		String policy = JWT.create().withClaim(FederatedTokenGuard.SESSION_CLAIM, sid)
+				.withClaim(FederatedTokenGuard.PROFILE_CLAIM, "external_test")
+				.withClaim(FederatedTokenGuard.POLICY_CLAIM, true).sign(algorithm);
+		assertThrows(JWTVerificationException.class, () -> FederatedTokenGuard.allowsSuperadmin(mode));
+		assertThrows(JWTVerificationException.class, () -> FederatedTokenGuard.requiresPmFunctionFilter(policy));
+	}
+
 	private void restore(String key, String value) {
 		if (value == null) {
 			System.clearProperty(key);

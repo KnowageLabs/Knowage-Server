@@ -192,17 +192,7 @@ public class UserUtilities {
 					checkTenant(user);
 
 					if (federated) {
-						if (userHasNoRoles(user) || (!FederatedTokenGuard.isLocalProfile(userId) && Boolean.TRUE.equals(user.getIsSuperadmin()))) {
-							throw new SecurityException("Invalid federated authorization");
-						}
-						IRoleDAO roles = DAOFactory.getRoleDAO();
-						roles.setTenant(user.getOrganization());
-						for (String roleName : user.getRoles()) {
-							Role role = roles.loadByName(roleName);
-							if (role == null || !user.getOrganization().equals(role.getOrganization())) {
-								throw new SecurityException("Federated role not found in tenant");
-							}
-						}
+						validateFederatedAuthorization(user, FederatedTokenGuard.allowsSuperadmin(userId), DAOFactory.getRoleDAO());
 					}
 
 					if (userHasNoRoles(user)) {
@@ -245,6 +235,19 @@ public class UserUtilities {
 			}
 		}
 
+	}
+
+	static void validateFederatedAuthorization(SpagoBIUserProfile user, boolean superadminAllowed, IRoleDAO roles) throws Exception {
+		if (userHasNoRoles(user) || (!superadminAllowed && Boolean.TRUE.equals(user.getIsSuperadmin()))) {
+			throw new SecurityException("Invalid federated authorization");
+		}
+		roles.setTenant(user.getOrganization());
+		for (String roleName : user.getRoles()) {
+			Role role = roles.loadByName(roleName);
+			if (role == null || !user.getOrganization().equals(role.getOrganization())) {
+				throw new SecurityException("Federated role not found in tenant");
+			}
+		}
 	}
 
 	private static boolean userIsNotInInternalMetadata(SpagoBIUserProfile user) {
@@ -646,7 +649,7 @@ public class UserUtilities {
 		functionalities.addAll(licenseFunct);
 		if (FederatedTokenGuard.isFederated(user.getUniqueIdentifier())) {
 			FederatedTokenGuard.check(user.getUniqueIdentifier());
-			if (!FederatedTokenGuard.isLocalProfile(user.getUniqueIdentifier())) {
+			if (FederatedTokenGuard.requiresPmFunctionFilter(user.getUniqueIdentifier())) {
 				try {
 					String[] allowed = new ObjectMapper().readValue(user.getAttributes().get("pm_functions").toString(), String[].class);
 					functionalities.retainAll(Arrays.asList(allowed));

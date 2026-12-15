@@ -1,23 +1,12 @@
 package it.eng.spagobi.security.saml;
 
-import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.Flow;
-import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,79 +19,30 @@ import it.eng.spagobi.services.security.bo.SpagoBIUserProfile;
 public class PmApiProfilingService implements ProjectProfilingService {
 	private static final ObjectMapper JSON = new ObjectMapper();
 	private final SamlConfiguration config;
-	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
-			.followRedirects(HttpClient.Redirect.NEVER).build();
-	private final HttpClient http;
-	private final String identityParameter;
-	private final String identityField;
+	private final PmApiClient client;
 
 	public PmApiProfilingService(SamlConfiguration config) {
-		this(config, HTTP);
+		this.config = config;
+		client = new PmApiClient(config);
 	}
 
 	PmApiProfilingService(SamlConfiguration config, HttpClient http) {
 		this.config = config;
-		this.http = http;
-		config.required("identity.attribute", "identity.fiscal-number-attribute");
-		if (config.optional("identity.prefix", "identity.fiscal-number-prefix", "") == null) {
-			throw new IllegalStateException("Missing SAML identity prefix configuration");
-		}
-		identityParameter = identityName("pm.identity-parameter");
-		identityField = identityName("pm.identity-field");
-		if ("codiceProcedura".equals(identityParameter)) {
-			throw new IllegalStateException("PM identity parameter conflicts with codiceProcedura");
-		}
-	}
-
-	private String identityName(String key) {
-		String value = config.optional(key, "codiceFiscale");
-		if (value == null || !value.matches("[A-Za-z_][A-Za-z0-9_.-]*") || value.contains("REPLACE_")) {
-			throw new IllegalStateException("Invalid PM identity configuration: " + key);
-		}
-		return value;
+		client = new PmApiClient(config, http);
 	}
 
 	@Override
 	public SpagoBIUserProfile resolve(SamlIdentity identity) throws Exception {
-		String identifier = identity.identifier(config);
-		String accessToken = token();
-		String query = encode(identityParameter) + "=" + encode(identifier)
-				+ "&codiceProcedura=" + encode(config.required("pm.procedure"));
-		JsonNode profile = get("pm.profile-url", query, accessToken).path("profili");
-		if (!profile.isArray() || profile.size() != 1 || !profile.get(0).path("procedura").isArray()
-				|| profile.get(0).path("procedura").size() != 1) {
-			throw new IllegalArgumentException("Missing or ambiguous PM profile");
-		}
-		String account = text(profile.get(0), "account");
-		JsonNode users = get("pm.user-url", "account=" + encode(account) + "&tipoUtente=" + encode(config.required("pm.user-type")),
-				accessToken).path("utenti");
-		if (!users.isArray() || users.size() != 1 || !account.equals(text(users.get(0), "account"))
-				|| !identifier.equals(text(users.get(0), identityField))
-				|| !users.get(0).path("flgBloccoUtente").isBoolean() || users.get(0).path("flgBloccoUtente").asBoolean()) {
-			throw new IllegalArgumentException("PM identity is blocked or inconsistent");
-		}
-		JsonNode authorization = get("pm.authorization-url", query, accessToken);
+		PmApiClient.Profile profile = client.resolveIdentity(identity);
+		JsonNode authorization = client.get("pm.authorization-url", profile.query, profile.token);
 		LocalDate today = LocalDate.now(ZoneId.of("Europe/Rome"));
-		SpagoBIUserProfile result = mapAuthorization(authorization, account, config.required("pm.procedure"),
+		SpagoBIUserProfile result = mapAuthorization(authorization, profile.account, config.required("pm.procedure"),
 				config.mapping("pm.role-map."), config.mapping("pm.tenant-map."), today);
-		Set<String> functions = mapFunctions(profile.get(0).path("procedura").get(0).path("funzioni"),
+		Set<String> functions = mapFunctions(profile.functions(),
 				result.getAttributes().get("pm_organization").toString(), config.mapping("pm.function-map."),
 				config.mapping("pm.access-type-map."));
 		result.getAttributes().put("pm_functions", JSON.writeValueAsString(functions));
-		result.setUserName((users.get(0).path("nome").asText("") + " " + users.get(0).path("cognome").asText("")).trim());
-		if (result.getUserName().isEmpty()) {
-			result.setUserName(account);
-		}
-		result.getAttributes().put("pm_account", account);
-		result.getAttributes().put("pm_procedure", config.required("pm.procedure"));
-		String email = profile.get(0).path("email").asText("");
-		if (!email.isEmpty()) {
-			result.getAttributes().put("email", email);
-		}
-		result.getAttributes().put("pm_identity", identifier);
-		if ("codiceFiscale".equals(identityField)) {
-			result.getAttributes().put("codiceFiscale", identifier);
-		}
+		profile.complete(result, config.required("pm.procedure"));
 		return result;
 	}
 
@@ -184,93 +124,8 @@ public class PmApiProfilingService implements ProjectProfilingService {
 		return result;
 	}
 
-	private String token() throws Exception {
-		String credentials = config.required("pm.client-id") + ":" + config.required("pm.client-secret");
-		HttpRequest request = HttpRequest.newBuilder(config.url("pm.token-url")).timeout(Duration.ofSeconds(10))
-				.header("Authorization", "Basic " + java.util.Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)))
-				.header("Content-Type", "application/x-www-form-urlencoded")
-				.POST(HttpRequest.BodyPublishers.ofString("grant_type=client_credentials")).build();
-		JsonNode response = send(request);
-		if (!"Bearer".equalsIgnoreCase(text(response, "token_type"))) {
-			throw new IllegalArgumentException("Unsupported VAM token type");
-		}
-		return text(response, "access_token");
-	}
-
-	private JsonNode get(String key, String query, String token) throws Exception {
-		URI endpoint = config.url(key);
-		String url = endpoint + (endpoint.getQuery() == null ? "?" : "&") + query;
-		return send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
-				.header("Accept", "application/json").header("Authorization", "Bearer " + token)
-				.header("X-PM-User", config.required("pm.service-user"))
-				.header("X-PM-PW", config.required("pm.service-password")).GET().build());
-	}
-
-	private JsonNode send(HttpRequest request) throws Exception {
-		CompletableFuture<HttpResponse<byte[]>> pending = http.sendAsync(request, info -> boundedBody());
-		try {
-			HttpResponse<byte[]> response = pending.get(10, TimeUnit.SECONDS);
-			if (response.statusCode() != 200) {
-				throw new IllegalStateException("PM/VAM request failed (HTTP " + response.statusCode() + ")");
-			}
-			return JSON.readTree(response.body());
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw e;
-		} finally {
-			pending.cancel(true);
-		}
-	}
-
 	static HttpResponse.BodySubscriber<byte[]> boundedBody() {
-		HttpResponse.BodySubscriber<byte[]> delegate = HttpResponse.BodySubscribers.ofByteArray();
-		return new HttpResponse.BodySubscriber<byte[]>() {
-			private Flow.Subscription subscription;
-			private long size;
-			private boolean rejected;
-
-			@Override
-			public CompletionStage<byte[]> getBody() {
-				return delegate.getBody();
-			}
-
-			@Override
-			public void onSubscribe(Flow.Subscription value) {
-				subscription = value;
-				delegate.onSubscribe(value);
-			}
-
-			@Override
-			public void onNext(List<ByteBuffer> buffers) {
-				if (rejected) {
-					return;
-				}
-				for (ByteBuffer buffer : buffers) {
-					size += buffer.remaining();
-				}
-				if (size > 1048576) {
-					rejected = true;
-					subscription.cancel();
-					delegate.onError(new IllegalArgumentException("PM response too large"));
-				} else {
-					delegate.onNext(buffers);
-				}
-			}
-
-			@Override
-			public void onError(Throwable error) {
-				if (!rejected) {
-					delegate.onError(error);
-				}
-			}
-
-			@Override
-			public void onComplete() {
-				if (!rejected) {
-					delegate.onComplete();
-				}
-			}
-		};
+		return PmApiClient.boundedBody();
 	}
 
 	private static String text(JsonNode value, String name) {
@@ -281,7 +136,4 @@ public class PmApiProfilingService implements ProjectProfilingService {
 		return field.asText().trim();
 	}
 
-	private static String encode(String value) {
-		return URLEncoder.encode(value, StandardCharsets.UTF_8);
-	}
 }

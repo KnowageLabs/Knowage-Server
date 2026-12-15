@@ -102,7 +102,7 @@ public final class SamlConfiguration {
 
 	public String profilingMode() {
 		String mode = optional("profiling.mode", "pm");
-		if (!"pm".equals(mode) && !"local".equals(mode)) {
+		if (mode == null || !mode.matches("[a-z][a-z0-9_]{0,63}") || !ProjectProfilingServiceFactory.supports(mode)) {
 			throw new IllegalStateException("Unknown SAML profiling mode");
 		}
 		return mode;

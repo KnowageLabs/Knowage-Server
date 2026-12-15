@@ -63,8 +63,32 @@ L'uso professionale non e stato richiesto e non viene aggiunto.
 La profilazione e indipendente da `provider=standard` / `provider=myid`.
 Selezionare `profiling.mode=local` per utenti Knowage esistenti, oppure
 `profiling.mode=pm` per PM-API. Se la proprieta manca, resta `pm` per
-compatibilita; valori diversi o vuoti sono rifiutati. Un errore non provoca
-mai un ripiego automatico da una modalita all'altra.
+compatibilita. Ulteriori modalita richiedono un provider installato mediante
+la SPI descritta sotto; valori vuoti o non disponibili sono rifiutati.
+Un errore non provoca mai un ripiego automatico da una modalita all'altra.
+
+### Provider di profilazione aggiuntivi
+
+Un modulo separato puo implementare `ProjectProfilingServiceProvider` e registrarlo
+in `META-INF/services/it.eng.spagobi.security.saml.ProjectProfilingServiceProvider`.
+`mode()` identifica il valore di `profiling.mode`; `create(configuration)` costruisce
+il servizio che risolve l'identita verificata. Nomi riservati (`pm`, `local`),
+registrazioni duplicate e servizi mancanti sono rifiutati, senza fallback.
+Le classi del provider non devono essere presenti negli engine che consumano il JWT.
+
+La policy restituita dal servizio e assegnata dal backend, non dall'asserzione:
+`PM_MAPPED` mantiene il filtro `pm_functions` e vieta superadmin;
+`EXTERNAL_ROLES` usa ruoli e permessi Knowage e permette al provider affidabile
+di determinare il flag superadmin. I provider esterni non possono dichiararsi
+`LOCAL`. Tenant e tutti i ruoli devono comunque esistere nello stesso tenant;
+non vengono creati account, tenant o ruoli.
+
+Il claim riservato `kn_saml_policy` trasporta questa scelta nel JWT firmato e
+vincolato al registro condiviso. I token precedenti mantengono le politiche di
+`pm`/`local`; non si puo cambiare policy riutilizzando la sessione di un altro
+token. Anche i provider esterni sono aggiornati a ogni login e hanno il limite
+di mezzanotte Europe/Rome. Installare il provider non cambia i modi built-in:
+occorre selezionarlo esplicitamente e seguirne la documentazione di deployment.
 
 ### Utenti Knowage e ruoli locali
 
