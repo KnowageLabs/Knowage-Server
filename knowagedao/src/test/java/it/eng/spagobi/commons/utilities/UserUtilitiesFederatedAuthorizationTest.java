@@ -10,6 +10,7 @@ import org.junit.Test;
 import it.eng.spagobi.commons.bo.Role;
 import it.eng.spagobi.commons.dao.IRoleDAO;
 import it.eng.spagobi.services.security.bo.SpagoBIUserProfile;
+import it.eng.spagobi.services.security.exceptions.SecurityException;
 
 public class UserUtilitiesFederatedAuthorizationTest {
 	@Test
