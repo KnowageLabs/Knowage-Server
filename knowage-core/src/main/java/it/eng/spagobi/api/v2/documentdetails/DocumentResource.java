@@ -30,6 +30,8 @@ import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
+import javax.ws.rs.core.MediaType;
+import javax.ws.rs.core.Response;
 
 import org.apache.log4j.Logger;
 
@@ -52,6 +54,7 @@ import it.eng.spagobi.commons.dao.DAOFactory;
 import it.eng.spagobi.commons.dao.SpagoBIDAOException;
 import it.eng.spagobi.commons.utilities.HibernateSessionManager;
 import it.eng.spagobi.services.rest.annotations.UserConstraint;
+import it.eng.spagobi.services.serialization.JsonConverter;
 import it.eng.spagobi.utilities.assertion.Assert;
 import it.eng.spagobi.utilities.exceptions.SpagoBIRestServiceException;
 import it.eng.spagobi.utilities.exceptions.SpagoBIRuntimeException;
@@ -66,7 +69,7 @@ public class DocumentResource extends AbstractSpagoBIResource {
 	@Path("/")
 	@Produces("application/json")
 	@UserConstraint(functionalities = { CommunityFunctionalityConstants.DOCUMENT_MANAGEMENT_DEV })
-	public List<BIObject> getDocuments() {
+	public Response getDocuments() {
 		logger.debug("IN");
 		IBIObjectDAO documentsDao = null;
 		List<BIObject> allDocuments = null;
@@ -78,7 +81,7 @@ public class DocumentResource extends AbstractSpagoBIResource {
 			throw new SpagoBIRestServiceException("Getting documents has failed", getLocale(), e);
 		}
 		logger.debug("OUT");
-		return allDocuments;
+		return Response.ok(JsonConverter.objectToJson(allDocuments, List.class), MediaType.APPLICATION_JSON).build();
 	}
 
 	@POST
@@ -87,7 +90,7 @@ public class DocumentResource extends AbstractSpagoBIResource {
 	@Produces("application/json")
 	@UserConstraint(functionalities = { CommunityFunctionalityConstants.DOCUMENT_MANAGEMENT_DEV })
 	@FeatureFlag(Feature.EDIT_DOCUMENT)
-	public BIObject insertDocument(@Valid BIObject document) {
+	public Response insertDocument(@Valid BIObject document) {
 		logger.debug("IN");
 		IBIObjectDAO documentDao = null;
 		Assert.assertNotNull(document, "Document can not be null");
@@ -112,11 +115,11 @@ public class DocumentResource extends AbstractSpagoBIResource {
 			Integer documentId = documentDao.insertBIObject(document);
 			logger.debug("OUT");
 			document.setId(documentId);
-			return document;
 		} catch (Exception e) {
 			logger.error("Document could not be created", e);
 			throw new SpagoBIRestServiceException(e.getCause().getCause().getLocalizedMessage(), getLocale(), e);
 		}
+		return Response.ok(JsonConverter.objectToJson(document, BIObject.class), MediaType.APPLICATION_JSON).build();
 	}
 
 	@PUT
@@ -125,7 +128,7 @@ public class DocumentResource extends AbstractSpagoBIResource {
 	@Produces("application/json")
 	@UserConstraint(functionalities = { CommunityFunctionalityConstants.DOCUMENT_MANAGEMENT_DEV })
 	@FeatureFlag(Feature.EDIT_DOCUMENT)
-	public BIObject updateDocument(@PathParam("id") Integer id, @Valid BIObject document) {
+	public Response updateDocument(@PathParam("id") Integer id, @Valid BIObject document) {
 		logger.debug("IN");
 		IBIObjectDAO documentDao = null;
 		if (document.getFunctionalities().isEmpty()) {
@@ -150,14 +153,14 @@ public class DocumentResource extends AbstractSpagoBIResource {
 			throw new SpagoBIRestServiceException("Updating document has failed", getLocale(), e);
 		}
 		logger.debug("OUT");
-		return document;
+		return Response.ok(JsonConverter.objectToJson(document, BIObject.class), MediaType.APPLICATION_JSON).build();
 	}
 
 	@GET
 	@Path("/{id}")
 	@Produces("application/json")
 	@UserConstraint(functionalities = { CommunityFunctionalityConstants.DOCUMENT_MANAGEMENT_DEV })
-	public BIObject getDocumentById(@PathParam("id") Integer id) {
+	public Response getDocumentById(@PathParam("id") Integer id) {
 		logger.debug("IN");
 		IBIObjectDAO documentDao = null;
 		BIObject document = null;
@@ -170,7 +173,7 @@ public class DocumentResource extends AbstractSpagoBIResource {
 			throw new SpagoBIRestServiceException("Could not get document", getLocale(), e);
 		}
 		logger.debug("Object that is returning is " + document);
-		return document;
+		return Response.ok(JsonConverter.objectToJson(document, BIObject.class), MediaType.APPLICATION_JSON).build();
 	}
 
 	@DELETE
