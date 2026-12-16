@@ -6,18 +6,19 @@ e [installazione applicativa essenziale](GUIDA-INSTALLAZIONE-APPLICATIVA.md).
 
 ## Stato della consegna
 
-Implementazione per il backend 9.2.0-SNAPSHOT, Java 17 e `javax.servlet`, sul commit
+Implementazione iniziale per il backend 9.2.0-SNAPSHOT, Java 17 e `javax.servlet`, sul commit
 `f2737e2fa68b1b0e7801a8f21cc9a6e00c5ada43`. Il frontend coordinato si trova nella
 repository separata
 `C:\Users\emacerilli\Documents\knowage\knowage-fe\Knowage-Server-Frontend`.
 Le modifiche iniziali al frontend annidato `knowage-vue\src\vue` sono state
 annullate; quel worktree e pulito.
 
-**Non considerare l'integrazione collaudata o pronta per la produzione:** sono
-stati eseguiti test frontend di correlazione/logout/login e controlli sintattici;
-build Java, JUnit, SQL sui database di destinazione, regressioni degli engine e
-collaudo federato reale restano da eseguire. Nessun comando Maven/Java e nessun
-container Java sono stati avviati sulla macchina di sviluppo.
+**Non considerare l'integrazione pronta per la produzione:** oltre ai test
+frontend e ai controlli sintattici iniziali, sul ramo 9.1 (`9.1.3-SNAPSHOT`)
+sono stati completati la build CE e 36 test JUnit mirati con Java 17/Maven,
+esclusivamente dentro Podman. Nessun comando Maven/Java e stato eseguito
+direttamente su Windows. SQL sui database di destinazione, regressioni complete
+degli engine e collaudo federato reale restano verifiche separate.
 
 La funzionalita e disabilitata per impostazione predefinita. Non sono stati
 modificati account, dati di produzione o configurazioni esterne. Le modifiche
@@ -46,8 +47,8 @@ Rispetto all'opzione pac4j-SAML, e stato scelto l'equivalente
 `com.onelogin:java-saml-core:2.9.0`: il core non dipende da un'integrazione servlet
 o da un nuovo framework di autenticazione. Parsing, schema, firme e richieste
 restano delegati al toolkit. Le API impiegate sono state confrontate con i
-sorgenti del tag 2.9.0; non e stata verificata qui la risoluzione/compilazione
-delle dipendenze sul runtime Java 17.
+sorgenti del tag 2.9.0; risoluzione e compilazione delle dipendenze con Java 17
+sono state verificate nella build 9.1.3-SNAPSHOT dentro Podman.
 
 MyID usa RSA-SHA1/SHA1 come richiesto dal §9.2; `provider=standard` usa SHA-256
 e rifiuta gli algoritmi deprecati. Non viene indebolita globalmente la sicurezza
@@ -238,7 +239,7 @@ le fornisce. Non sono state inventate.
    verificato e aggiornare il file atomicamente su tutti i nodi.
 4. Applicare **una sola volta**, con il processo di migrazione del deployment,
    lo schema adatto al database. Sono forniti PostgreSQL, MySQL/InnoDB, Oracle
-   e HSQLDB; non sono state eseguite qui le migrazioni. La tabella condivisa e
+   e HSQLDB; non sono state eseguite migrazioni sui database di destinazione. La tabella condivisa e
    `SBI_SAML_STATE`, con payload JSON, scadenze epoch-millisecondi, hash del token,
    stato attivo e indici di ricerca/pulizia. Usare un database persistente anche
    per HSQLDB: il database in memoria esiste soltanto nei test.
@@ -416,11 +417,17 @@ Sono stati aggiunti test JUnit su:
 - token gia verificato dopo revoca, hash differente sullo stesso SID,
   guasto del registro e preservazione delle credenziali legacy.
 
-**Questi test JUnit non sono stati eseguiti.** Su una macchina di build
-autorizzata con Java 17/Maven, eseguire i test mirati del provider, DAO e utils
-includendo le dipendenze reactor e disabilitando lo skip dei test del parent, quindi build
-CE/EE e regressioni core/engine. Verificare separatamente tutti gli script SQL
-sul database reale e il filter mapping effettivo del container.
+Sul ramo 9.1 (`9.1.3-SNAPSHOT`) sono passati **36 test JUnit mirati** in Podman:
+2 della guardia in utils, 2 di `UserUtilitiesFederatedAuthorizationTest` nel DAO,
+e 32 nel modulo SAML (`FederatedSessionStoreTest`, `PmApiProfilingServiceTest`,
+`FederatedTokenGuardTest`, `ProjectProfilingServiceFactoryTest`,
+`SamlProtocolServiceTest`, `SamlProfilingConfigurationTest`).
+Il test DAO e stato corretto per attendere la `SecurityException` di Knowage,
+non quella di `java.lang`. Checkstyle e build CE dei 34 moduli richiesti
+all'immagine sono passati nello stesso ambiente Java 17/Maven in Podman.
+Non si tratta di una build separata di master o dell'esecuzione di tutti i test:
+restano da collaudare le suite non selezionate, i database di destinazione,
+le regressioni complete core/engine e il filter mapping del deployment.
 
 Prima del rilascio servono tenant e isolamento dati, keystore e metadata fidati,
 attivazione SSO/SLO presso l'IdP. In modalita locale predisporre utenti/ruoli
